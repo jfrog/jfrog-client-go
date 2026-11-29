@@ -209,6 +209,34 @@ func TestValidateSignature_RejectsHS256(t *testing.T) {
 	assert.ErrorContains(t, ValidateSignature(token, publicKey(t, certB64)), "invalid signature")
 }
 
+func TestValidateSignature_RejectsOtherRSAAlgorithms(t *testing.T) {
+	certB64, privKey := generateTestCert(t)
+	for _, method := range []jwt.SigningMethod{jwt.SigningMethodRS384, jwt.SigningMethodRS512, jwt.SigningMethodPS256} {
+		token, err := jwt.NewWithClaims(method, standardClaims()).SignedString(privKey)
+		require.NoError(t, err)
+		assert.ErrorContains(t, ValidateSignature(token, publicKey(t, certB64)), "invalid signature", method.Alg())
+	}
+}
+
+func TestValidateSignature_IgnoresExpiry(t *testing.T) {
+	certB64, privKey := generateTestCert(t)
+	claims := standardClaims()
+	claims["iat"] = float64(time.Now().Add(-2 * time.Hour).Unix())
+	claims["exp"] = float64(time.Now().Add(-1 * time.Hour).Unix())
+	assert.NoError(t, ValidateSignature(createSignedToken(t, privKey, standardHeader(), claims), publicKey(t, certB64)))
+}
+
+func TestValidateSignature_RejectsTamperedPayload(t *testing.T) {
+	certB64, privKey := generateTestCert(t)
+	parts := strings.Split(createSignedToken(t, privKey, standardHeader(), standardClaims()), ".")
+	tampered := standardClaims()
+	tampered["scp"] = "applied-permissions/admin applied-permissions/groups:admins"
+	payload, err := json.Marshal(tampered)
+	require.NoError(t, err)
+	token := parts[0] + "." + base64.RawURLEncoding.EncodeToString(payload) + "." + parts[2]
+	assert.ErrorContains(t, ValidateSignature(token, publicKey(t, certB64)), "invalid signature")
+}
+
 func TestValidatePayloadFields_Valid(t *testing.T) {
 	p := Payload{
 		Jti: "jti-1",
@@ -237,6 +265,32 @@ func TestValidatePayloadFields_EmptyScp(t *testing.T) {
 		p := Payload{Jti: "jti", Sub: "sub", Aud: "aud", Scp: scp, Iss: "iss", Iat: 1, Exp: 2}
 		assert.EqualError(t, ValidatePayloadFields(p), "missing required field: scp (empty scope)", scp)
 	}
+}
+
+func TestValidatePayloadFields_BlankAudience(t *testing.T) {
+	for _, aud := range []interface{}{nil, "", "   ", []interface{}{}, []interface{}{"", ""}, []interface{}{"  "}, []interface{}{1, 2}} {
+		p := Payload{Jti: "jti", Sub: "sub", Aud: aud, Scp: "scp", Iss: "iss", Iat: 1, Exp: 2}
+		assert.EqualError(t, ValidatePayloadFields(p), "missing required field: aud", "%#v", aud)
+	}
+	for _, aud := range []interface{}{"*@*", []interface{}{"", "jfrt@*"}} {
+		p := Payload{Jti: "jti", Sub: "sub", Aud: aud, Scp: "scp", Iss: "iss", Iat: 1, Exp: 2}
+		assert.NoError(t, ValidatePayloadFields(p), "%#v", aud)
+	}
+}
+
+func TestValidatePayloadFields_MissingIss(t *testing.T) {
+	p := Payload{Jti: "jti", Sub: "sub", Aud: "aud", Scp: "scp", Iat: 1, Exp: 2}
+	assert.EqualError(t, ValidatePayloadFields(p), "missing required field: iss")
+}
+
+func TestValidatePayloadFields_MissingIat(t *testing.T) {
+	p := Payload{Jti: "jti", Sub: "sub", Aud: "aud", Scp: "scp", Iss: "iss", Exp: 2}
+	assert.EqualError(t, ValidatePayloadFields(p), "missing required field: iat")
+}
+
+func TestValidatePayloadFields_ExpEqualsIat(t *testing.T) {
+	p := Payload{Jti: "jti", Sub: "sub", Aud: "aud", Scp: "scp", Iss: "iss", Iat: 1000, Exp: 1000}
+	assert.EqualError(t, ValidatePayloadFields(p), "invalid token: exp (1000) must be greater than iat (1000)")
 }
 
 func TestValidatePayloadFields_ExpNotGreaterThanIat(t *testing.T) {

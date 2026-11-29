@@ -25,8 +25,11 @@ type TokenDetails struct {
 }
 
 func (ps *TokenService) GetOwnTokenDetails() (*TokenDetails, error) {
-	httpDetails := ps.ServiceDetails.CreateHttpClientDetails()
-	resp, body, _, err := ps.client.SendGet(ps.ServiceDetails.GetUrl()+ownTokenDetailsApi, false, &httpDetails)
+	httpDetails, err := tokenOnlyHttpDetails(ps.ServiceDetails, ownTokenDetailsApi)
+	if err != nil {
+		return nil, err
+	}
+	resp, body, _, err := ps.client.SendGet(ps.ServiceDetails.GetUrl()+ownTokenDetailsApi, false, httpDetails)
 	if resp == nil {
 		return nil, err
 	}

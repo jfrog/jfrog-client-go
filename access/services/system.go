@@ -47,18 +47,16 @@ func (ss *SystemService) GetRootCertificate() (string, error) {
 	return strings.TrimSpace(string(body)), nil
 }
 
-// The version API also answers anonymous requests, so it's never called without the token.
 func (ss *SystemService) GetArtifactoryVersion() (*ArtifactoryVersion, error) {
-	accessToken := ss.ServiceDetails.GetAccessToken()
-	if accessToken == "" {
-		return nil, errorutils.CheckErrorf("GET %s: no access token to send", artifactoryVersionApi)
+	httpDetails, err := tokenOnlyHttpDetails(ss.ServiceDetails, artifactoryVersionApi)
+	if err != nil {
+		return nil, err
 	}
 	platformUrl, ok := strings.CutSuffix(ss.ServiceDetails.GetUrl(), accessPath)
 	if !ok {
 		return nil, errorutils.CheckErrorf("GET %s: the Access URL %q doesn't end with %s, so the platform URL is unknown", artifactoryVersionApi, ss.ServiceDetails.GetUrl(), accessPath)
 	}
-	httpDetails := httputils.HttpClientDetails{AccessToken: accessToken}
-	resp, body, _, err := ss.client.SendGet(platformUrl+artifactoryVersionApi, false, &httpDetails)
+	resp, body, _, err := ss.client.SendGet(platformUrl+artifactoryVersionApi, false, httpDetails)
 	if resp == nil {
 		return nil, err
 	}

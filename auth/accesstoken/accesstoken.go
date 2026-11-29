@@ -157,7 +157,7 @@ func ValidatePayloadFields(payload Payload) error {
 		return errorutils.CheckErrorf("missing required field: jti")
 	case payload.Sub == "":
 		return errorutils.CheckErrorf("missing required field: sub")
-	case payload.AudAsString() == "":
+	case !hasAudience(payload):
 		return errorutils.CheckErrorf("missing required field: aud")
 	case len(payload.Scopes()) == 0:
 		return errorutils.CheckErrorf("missing required field: scp (empty scope)")
@@ -169,6 +169,15 @@ func ValidatePayloadFields(payload Payload) error {
 		return errorutils.CheckErrorf("invalid token: exp (%d) must be greater than iat (%d)", int64(payload.Exp), int64(payload.Iat))
 	}
 	return nil
+}
+
+func hasAudience(payload Payload) bool {
+	for _, audience := range payload.AudAsStringSlice() {
+		if strings.TrimSpace(audience) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func ValidateExpiration(payload Payload, now time.Time) error {

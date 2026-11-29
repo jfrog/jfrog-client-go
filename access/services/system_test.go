@@ -3,6 +3,7 @@ package services
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	accessAuth "github.com/jfrog/jfrog-client-go/access/auth"
@@ -235,4 +236,28 @@ func TestGetArtifactoryVersion_DoesNotFollowRedirects(t *testing.T) {
 	assertResponseError(t, err, http.StatusFound)
 	assert.Nil(t, version)
 	assert.Zero(t, *targetHits)
+}
+
+func TestTokenCalls_SendOnlyTheAccessToken(t *testing.T) {
+	var authorizations []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authorizations = append(authorizations, r.Header.Get("Authorization"))
+		assert.Empty(t, r.Header.Get("X-JFrog-Art-Api"))
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer server.Close()
+	client, details := newTestServiceDetails(t, server.URL, 0)
+	details.SetUser("admin")
+	details.SetPassword("password")
+	details.SetApiKey("AKCp8" + strings.Repeat("x", 68))
+	systemService := NewSystemService(client)
+	systemService.ServiceDetails = details
+	tokenService := NewTokenService(client)
+	tokenService.ServiceDetails = details
+
+	_, err := systemService.GetArtifactoryVersion()
+	require.NoError(t, err)
+	_, err = tokenService.GetOwnTokenDetails()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Bearer tok", "Bearer tok"}, authorizations)
 }

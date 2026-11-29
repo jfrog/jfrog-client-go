@@ -137,3 +137,18 @@ func TestGetOwnTokenDetails_DoesNotFollowRedirects(t *testing.T) {
 	assert.Nil(t, details)
 	assert.Zero(t, *targetHits)
 }
+
+func TestGetOwnTokenDetails_RefusesWithoutToken(t *testing.T) {
+	hits := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits++
+	}))
+	defer server.Close()
+	service := newTestTokenService(t, server.URL, 0)
+	service.ServiceDetails.SetAccessToken("")
+
+	details, err := service.GetOwnTokenDetails()
+	assert.EqualError(t, err, "GET api/v1/tokens/me: no access token to send")
+	assert.Nil(t, details)
+	assert.Zero(t, hits)
+}

@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/jfrog/jfrog-client-go/auth"
 	"github.com/jfrog/jfrog-client-go/utils/errorutils"
+	"github.com/jfrog/jfrog-client-go/utils/io/httputils"
 )
 
 type AuthResponseError struct {
@@ -14,6 +16,16 @@ type AuthResponseError struct {
 
 func (e *AuthResponseError) Error() string {
 	return fmt.Sprintf("GET %s: authentication or authorization failed: %d %s", e.Api, e.StatusCode, http.StatusText(e.StatusCode))
+}
+
+// Only the token is sent, so other credentials can't authenticate the request instead of it, and never no credentials,
+// because the version API also answers anonymous requests.
+func tokenOnlyHttpDetails(details auth.ServiceDetails, api string) (*httputils.HttpClientDetails, error) {
+	accessToken := details.GetAccessToken()
+	if accessToken == "" {
+		return nil, errorutils.CheckErrorf("GET %s: no access token to send", api)
+	}
+	return &httputils.HttpClientDetails{AccessToken: accessToken}, nil
 }
 
 func checkResponse(resp *http.Response, body []byte, api string) error {
