@@ -12,10 +12,15 @@ import (
 type AuthResponseError struct {
 	StatusCode int
 	Api        string
+	Body       []byte
 }
 
 func (e *AuthResponseError) Error() string {
-	return fmt.Sprintf("GET %s: authentication or authorization failed: %d %s", e.Api, e.StatusCode, http.StatusText(e.StatusCode))
+	message := fmt.Sprintf("GET %s: authentication or authorization failed: %d %s", e.Api, e.StatusCode, http.StatusText(e.StatusCode))
+	if len(e.Body) > 0 {
+		message += "\n" + errorutils.GenerateErrorString(e.Body)
+	}
+	return message
 }
 
 // Only the token is sent, so other credentials can't authenticate the request instead of it, and never no credentials,
@@ -30,7 +35,7 @@ func tokenOnlyHttpDetails(details auth.ServiceDetails, api string) (*httputils.H
 
 func checkResponse(resp *http.Response, body []byte, api string) error {
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return errorutils.CheckError(&AuthResponseError{StatusCode: resp.StatusCode, Api: api})
+		return errorutils.CheckError(&AuthResponseError{StatusCode: resp.StatusCode, Api: api, Body: body})
 	}
 	return errorutils.CheckResponseStatusWithBody(resp, body, http.StatusOK)
 }

@@ -73,12 +73,14 @@ func TestGetOwnTokenDetails_AuthResponseIsNotRetried(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			hits++
 			w.WriteHeader(code)
+			_, _ = w.Write([]byte(`{"errors":[{"message":"Token failed verification"}]}`))
 		}))
 		details, err := newTestTokenService(t, server.URL, 2).GetOwnTokenDetails()
 		server.Close()
 		var rejected *AuthResponseError
 		require.ErrorAs(t, err, &rejected)
-		assert.Equal(t, &AuthResponseError{StatusCode: code, Api: "api/v1/tokens/me"}, rejected)
+		assert.Equal(t, &AuthResponseError{StatusCode: code, Api: "api/v1/tokens/me", Body: []byte(`{"errors":[{"message":"Token failed verification"}]}`)}, rejected)
+		assert.ErrorContains(t, err, "Token failed verification")
 		assert.Nil(t, details)
 		assert.Equal(t, 1, hits)
 	}

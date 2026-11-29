@@ -174,12 +174,14 @@ func TestGetArtifactoryVersion_AuthResponseIsNotRetried(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			hits++
 			w.WriteHeader(code)
+			_, _ = w.Write([]byte(`{"errors":[{"message":"Token failed verification"}]}`))
 		}))
 		version, err := newTestSystemService(t, server.URL, 3).GetArtifactoryVersion()
 		server.Close()
 		var rejected *AuthResponseError
 		require.ErrorAs(t, err, &rejected)
-		assert.Equal(t, &AuthResponseError{StatusCode: code, Api: "artifactory/api/system/version"}, rejected)
+		assert.Equal(t, &AuthResponseError{StatusCode: code, Api: "artifactory/api/system/version", Body: []byte(`{"errors":[{"message":"Token failed verification"}]}`)}, rejected)
+		assert.ErrorContains(t, err, "Token failed verification")
 		assert.Nil(t, version)
 		assert.Equal(t, 1, hits)
 	}
