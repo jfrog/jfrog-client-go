@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"math"
 	"strings"
 	"time"
 
@@ -165,10 +166,19 @@ func ValidatePayloadFields(payload Payload) error {
 		return errorutils.CheckErrorf("missing required field: iss")
 	case payload.Iat == 0:
 		return errorutils.CheckErrorf("missing required field: iat")
+	case !fitsInInt64(payload.Iat):
+		return errorutils.CheckErrorf("invalid token: iat (%g) is out of range", payload.Iat)
+	case !fitsInInt64(payload.Exp):
+		return errorutils.CheckErrorf("invalid token: exp (%g) is out of range", payload.Exp)
 	case payload.Exp != 0 && payload.Exp <= payload.Iat:
 		return errorutils.CheckErrorf("invalid token: exp (%d) must be greater than iat (%d)", int64(payload.Exp), int64(payload.Iat))
 	}
 	return nil
+}
+
+// Converting a float64 outside the int64 range to int64 gives a different result on each CPU architecture.
+func fitsInInt64(value float64) bool {
+	return value >= math.MinInt64 && value < math.MaxInt64
 }
 
 func hasAudience(payload Payload) bool {

@@ -9,6 +9,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"math"
 	"math/big"
 	"strings"
 	"testing"
@@ -296,6 +297,32 @@ func TestValidatePayloadFields_ExpEqualsIat(t *testing.T) {
 func TestValidatePayloadFields_ExpNotGreaterThanIat(t *testing.T) {
 	p := Payload{Jti: "jti", Sub: "sub", Aud: "aud", Scp: "scp", Iss: "iss", Iat: 1000, Exp: 999}
 	assert.EqualError(t, ValidatePayloadFields(p), "invalid token: exp (999) must be greater than iat (1000)")
+}
+
+func TestValidatePayloadFields_TimesOutOfInt64Range(t *testing.T) {
+	maxInt64AsFloat := float64(math.MaxInt64)
+	for _, tc := range []struct {
+		iat, exp float64
+		want     string
+	}{
+		{iat: 1e30, want: "invalid token: iat (1e+30) is out of range"},
+		{iat: -1e30, want: "invalid token: iat (-1e+30) is out of range"},
+		{iat: maxInt64AsFloat, want: "invalid token: iat (9.223372036854776e+18) is out of range"},
+		{iat: 1000, exp: 1e30, want: "invalid token: exp (1e+30) is out of range"},
+		{iat: 1000, exp: -1e30, want: "invalid token: exp (-1e+30) is out of range"},
+		{iat: 1000, exp: maxInt64AsFloat, want: "invalid token: exp (9.223372036854776e+18) is out of range"},
+	} {
+		p := Payload{Jti: "jti", Sub: "sub", Aud: "aud", Scp: "scp", Iss: "iss", Iat: tc.iat, Exp: tc.exp}
+		assert.EqualError(t, ValidatePayloadFields(p), tc.want)
+	}
+}
+
+func TestValidatePayloadFields_TimesAtInt64Limits(t *testing.T) {
+	largestBelowMaxInt64 := math.Nextafter(math.MaxInt64, 0)
+	p := Payload{Jti: "jti", Sub: "sub", Aud: "aud", Scp: "scp", Iss: "iss", Iat: math.MinInt64, Exp: largestBelowMaxInt64}
+	assert.NoError(t, ValidatePayloadFields(p))
+	assert.NoError(t, ValidateExpiration(p, time.Now()))
+	assert.Equal(t, int64(largestBelowMaxInt64), p.ExpTime().Unix())
 }
 
 func TestValidatePayloadFields_ZeroExp_Valid(t *testing.T) {
