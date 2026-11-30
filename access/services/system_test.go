@@ -263,3 +263,73 @@ func TestTokenCalls_SendOnlyTheAccessToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"Bearer tok", "Bearer tok"}, authorizations)
 }
+
+func newSharedConfigServer(t *testing.T, body string) *httptest.Server {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/access/api/v1/config/shared", r.URL.Path)
+		assert.Empty(t, r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestGetSharedConfig_IsAnonymousAndReadsTheThreshold(t *testing.T) {
+	server := newSharedConfigServer(t, `{"client_cache_ttl_seconds_global":0,"token_revocable_expiry_threshold":21600,"token_minimum_revocable_expiry":21600}`)
+	config, err := newTestSystemService(t, server.URL, 0).GetSharedConfig()
+	require.NoError(t, err)
+	require.NotNil(t, config.TokenRevocableExpiryThreshold)
+	assert.Equal(t, int64(21600), *config.TokenRevocableExpiryThreshold)
+}
+
+func TestGetSharedConfig_ThresholdValues(t *testing.T) {
+	zero, negative := int64(0), int64(-1)
+	for _, tc := range []struct {
+		body string
+		want *int64
+	}{
+		{`{"token_revocable_expiry_threshold":0}`, &zero},
+		{`{"token_revocable_expiry_threshold":-0}`, &zero},
+		{`{"token_revocable_expiry_threshold":-1}`, &negative},
+		{`{"token_revocable_expiry_threshold":null}`, nil},
+		{`{"token_minimum_revocable_expiry":21600}`, nil},
+		{`{}`, nil},
+		{`null`, nil},
+	} {
+		config, err := newTestSystemService(t, newSharedConfigServer(t, tc.body).URL, 0).GetSharedConfig()
+		require.NoError(t, err, tc.body)
+		assert.Equal(t, tc.want, config.TokenRevocableExpiryThreshold, tc.body)
+	}
+}
+
+func TestGetSharedConfig_InvalidBodiesFail(t *testing.T) {
+	for _, body := range []string{
+		`{"token_revocable_expiry_threshold":"0"}`,
+		`{"token_revocable_expiry_threshold":21600.0}`,
+		`{"token_revocable_expiry_threshold":2.16e4}`,
+		`{"token_revocable_expiry_threshold":true}`,
+		`{"token_revocable_expiry_threshold":9223372036854775808}`,
+		`[]`,
+		`<html>maintenance</html>`,
+	} {
+		_, err := newTestSystemService(t, newSharedConfigServer(t, body).URL, 0).GetSharedConfig()
+		assert.Error(t, err, body)
+	}
+}
+
+func TestGetSharedConfig_Non200Fails(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer server.Close()
+
+	_, err := newTestSystemService(t, server.URL, 0).GetSharedConfig()
+	assertResponseError(t, err, http.StatusNotFound)
+}
+
+func TestGetSharedConfig_DoesNotFollowRedirects(t *testing.T) {
+	server, targetHits := newRedirectingServer(t)
+	_, err := newTestSystemService(t, server.URL, 0).GetSharedConfig()
+	assertResponseError(t, err, http.StatusFound)
+	assert.Zero(t, *targetHits)
+}
