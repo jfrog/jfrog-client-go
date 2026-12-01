@@ -55,7 +55,7 @@ jobs:
           - name: windows
             version: 2022
           - name: macos
-            version: 14
+            version: 15
     runs-on: ${{ matrix.os.name }}-${{ matrix.os.version }}
     steps:
       - name: Skip macOS - JGC-413
@@ -99,7 +99,7 @@ jobs:
           - name: windows
             version: 2022
           - name: macos
-            version: 14
+            version: 15
     runs-on: ${{ matrix.os.name }}-${{ matrix.os.version }}
     steps:
       - name: Skip macOS - JGC-413
@@ -137,7 +137,7 @@ jobs:
           - name: windows
             version: 2022
           - name: macos
-            version: 14
+            version: 15
     runs-on: ${{ matrix.os.name }}-${{ matrix.os.version }}
     steps:
       - name: Skip macOS - JGC-413
