@@ -94,6 +94,17 @@ func TestExtractSubjectFromAccessToken_PaddedBase64URLPayload(t *testing.T) {
 	assert.Equal(t, "jfac@01h/users/דנה", subject)
 }
 
+func TestExtractSubjectFromAccessToken_InvalidPayload(t *testing.T) {
+	for _, token := range []string{
+		"e30.!!!.sig",
+		"e30." + base64.RawURLEncoding.EncodeToString([]byte("not json")) + ".sig",
+	} {
+		subject, err := ExtractSubjectFromAccessToken(token)
+		assert.Error(t, err, token)
+		assert.Empty(t, subject, token)
+	}
+}
+
 func TestCalculateProportionalRefreshThreshold(t *testing.T) {
 	testCases := []struct {
 		name                  string
