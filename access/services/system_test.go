@@ -40,6 +40,14 @@ const artifactoryVersionResponse = `{
   "entitlements": {"EVENT_BASED_PULL_REPLICATION": true, "REPO_REPLICATION": true}
 }`
 
+func newTestSystemServiceWithCredentials(t *testing.T, serverUrl string) *SystemService {
+	service := newTestSystemService(t, serverUrl, 0)
+	service.ServiceDetails.SetUser("admin")
+	service.ServiceDetails.SetPassword("password")
+	service.ServiceDetails.SetApiKey("AKCp8" + strings.Repeat("x", 68))
+	return service
+}
+
 func newRedirectingServer(t *testing.T) (*httptest.Server, *int) {
 	targetHits := 0
 	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -66,11 +74,12 @@ func TestGetRootCertificate_NoAuthHeader(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/access/api/v1/cert/root", r.URL.Path)
 		assert.Empty(t, r.Header.Get("Authorization"))
+		assert.Empty(t, r.Header.Get("X-JFrog-Art-Api"))
 		_, _ = w.Write([]byte("QUJD\n"))
 	}))
 	defer server.Close()
 
-	cert, err := newTestSystemService(t, server.URL, 0).GetRootCertificate()
+	cert, err := newTestSystemServiceWithCredentials(t, server.URL).GetRootCertificate()
 	require.NoError(t, err)
 	assert.Equal(t, "QUJD", cert)
 }
@@ -268,6 +277,7 @@ func newSharedConfigServer(t *testing.T, body string) *httptest.Server {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/access/api/v1/config/shared", r.URL.Path)
 		assert.Empty(t, r.Header.Get("Authorization"))
+		assert.Empty(t, r.Header.Get("X-JFrog-Art-Api"))
 		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(server.Close)
@@ -276,7 +286,7 @@ func newSharedConfigServer(t *testing.T, body string) *httptest.Server {
 
 func TestGetSharedConfig_IsAnonymousAndReadsTheThreshold(t *testing.T) {
 	server := newSharedConfigServer(t, `{"client_cache_ttl_seconds_global":0,"token_revocable_expiry_threshold":21600,"token_minimum_revocable_expiry":21600}`)
-	config, err := newTestSystemService(t, server.URL, 0).GetSharedConfig()
+	config, err := newTestSystemServiceWithCredentials(t, server.URL).GetSharedConfig()
 	require.NoError(t, err)
 	require.NotNil(t, config.TokenRevocableExpiryThreshold)
 	assert.Equal(t, int64(21600), *config.TokenRevocableExpiryThreshold)
@@ -296,7 +306,7 @@ func TestGetSharedConfig_ThresholdValues(t *testing.T) {
 		{`{}`, nil},
 		{`null`, nil},
 	} {
-		config, err := newTestSystemService(t, newSharedConfigServer(t, tc.body).URL, 0).GetSharedConfig()
+		config, err := newTestSystemServiceWithCredentials(t, newSharedConfigServer(t, tc.body).URL).GetSharedConfig()
 		require.NoError(t, err, tc.body)
 		assert.Equal(t, tc.want, config.TokenRevocableExpiryThreshold, tc.body)
 	}
@@ -312,7 +322,7 @@ func TestGetSharedConfig_InvalidBodiesFail(t *testing.T) {
 		`[]`,
 		`<html>maintenance</html>`,
 	} {
-		_, err := newTestSystemService(t, newSharedConfigServer(t, body).URL, 0).GetSharedConfig()
+		_, err := newTestSystemServiceWithCredentials(t, newSharedConfigServer(t, body).URL).GetSharedConfig()
 		assert.Error(t, err, body)
 	}
 }
