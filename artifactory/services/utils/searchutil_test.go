@@ -2,7 +2,11 @@ package utils
 
 import (
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/jfrog/build-info-go/entities"
@@ -13,6 +17,7 @@ import (
 	"github.com/jfrog/jfrog-client-go/utils/io/fileutils"
 	"github.com/jfrog/jfrog-client-go/utils/log"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestGetFullUrl(t *testing.T) {
@@ -195,6 +200,157 @@ func TestValidateTransitiveSearchAllowed(t *testing.T) {
 		t.Run(fmt.Sprintf("transitive:%t,version:%s", test.params.Transitive, test.artifactoryVersion.GetVersion()), func(t *testing.T) {
 			DisableTransitiveSearchIfNotAllowed(test.params, test.artifactoryVersion)
 			assert.Equal(t, test.expectedTransitive, test.params.Transitive)
+		})
+	}
+}
+
+// A stub Artifactory for fetchProps of a download: it answers the symlink items AQL query with symlinkItems, and the
+// storage API properties requests from storageProps (item path -> JSON response, 404 when missing).
+type symlinkPropsServer struct {
+	symlinkItems    string
+	storageProps    map[string]string
+	aqlQueries      []string
+	storageRequests []string
+}
+
+func (s *symlinkPropsServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case r.URL.Path == "/artifactory/api/search/aql":
+		body, _ := io.ReadAll(r.Body)
+		s.aqlQueries = append(s.aqlQueries, string(body))
+		_, _ = w.Write([]byte(s.symlinkItems))
+	case strings.HasPrefix(r.URL.Path, "/artifactory/api/storage/"):
+		itemPath := strings.TrimPrefix(r.URL.Path, "/artifactory/api/storage/")
+		s.storageRequests = append(s.storageRequests, itemPath+"?"+r.URL.RawQuery)
+		response, ok := s.storageProps[itemPath]
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(response))
+	default:
+		w.WriteHeader(http.StatusBadRequest)
+	}
+}
+
+func createResultsReader(t *testing.T, items ...ResultItem) *content.ContentReader {
+	writer, err := content.NewContentWriter(content.DefaultKey, true, false)
+	require.NoError(t, err)
+	for _, item := range items {
+		writer.Write(item)
+	}
+	require.NoError(t, writer.Close())
+	if writer.IsEmpty() {
+		return content.NewEmptyContentReader(content.DefaultKey)
+	}
+	return content.NewContentReader(writer.GetFilePath(), content.DefaultKey)
+}
+
+func readResultItems(t *testing.T, reader *content.ContentReader) []ResultItem {
+	var items []ResultItem
+	for item := new(ResultItem); reader.NextRecord(item) == nil; item = new(ResultItem) {
+		items = append(items, *item)
+	}
+	require.NoError(t, reader.GetError())
+	return items
+}
+
+func TestFetchPropsSymlinks(t *testing.T) {
+	files := []ResultItem{
+		{Repo: "repo-local", Path: "dir", Name: "a.bin", Type: "file", Size: 1},
+		{Repo: "repo-local", Path: "dir", Name: "link", Type: "file", Size: 1},
+		{Repo: "repo-local", Path: "dir", Name: "b.bin", Type: "file", Size: 1},
+	}
+	linkProps := `{"properties":{"symlink.dest":["/opt/target"],"symlink.destsha1":["abc"]},"uri":"x"}`
+	testCases := []struct {
+		name            string
+		files           []ResultItem
+		server          symlinkPropsServer
+		expectedAql     int
+		expectedStorage []string
+		expectedProps   map[string][]Property
+		expectNilReader bool
+	}{
+		{
+			name:            "no files",
+			expectNilReader: true,
+		},
+		{
+			name:            "no symlinks",
+			files:           files,
+			server:          symlinkPropsServer{symlinkItems: `{"results":[]}`},
+			expectedAql:     1,
+			expectNilReader: true,
+		},
+		{
+			name:  "symlink",
+			files: files,
+			server: symlinkPropsServer{
+				symlinkItems: `{"results":[{"repo":"repo-local","path":"dir","name":"link"}]}`,
+				storageProps: map[string]string{"repo-local/dir/link": linkProps},
+			},
+			expectedAql:     1,
+			expectedStorage: []string{"repo-local/dir/link?properties=symlink.dest%2Csymlink.destsha1"},
+			expectedProps: map[string][]Property{
+				"link": {{Key: "symlink.dest", Value: "/opt/target"}, {Key: "symlink.destsha1", Value: "abc"}},
+			},
+		},
+		{
+			name:  "unsafe item path is not requested",
+			files: files,
+			server: symlinkPropsServer{
+				symlinkItems: `{"results":[{"repo":"repo-local","path":"../../x","name":"evil"}]}`,
+			},
+			expectedAql:     1,
+			expectNilReader: true,
+		},
+		{
+			name:  "symlink properties removed after the search",
+			files: files,
+			server: symlinkPropsServer{
+				symlinkItems: `{"results":[{"repo":"repo-local","path":"dir","name":"link"}]}`,
+			},
+			expectedAql:     1,
+			expectedStorage: []string{"repo-local/dir/link?properties=symlink.dest%2Csymlink.destsha1"},
+			expectNilReader: true,
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			server := testCase.server
+			ts := httptest.NewServer(&server)
+			defer ts.Close()
+			artDetails := &dummyArtifactoryServiceDetails{}
+			artDetails.SetUrl(ts.URL + "/artifactory/")
+			flags, err := NewCommonConfImpl(artDetails)
+			require.NoError(t, err)
+			specFile := &CommonParams{Aql: Aql{ItemsFind: `{"repo":"repo-local","path":"dir"}`}}
+
+			reader := createResultsReader(t, testCase.files...)
+			defer func() { assert.NoError(t, reader.Close()) }()
+			fetched, err := fetchProps(specFile, flags, SYMLINK, reader)
+			require.NoError(t, err)
+
+			assert.Len(t, server.aqlQueries, testCase.expectedAql)
+			for _, query := range server.aqlQueries {
+				// The symlink items query must not join the properties table.
+				assert.NotContains(t, query, `"property"`)
+				assert.Contains(t, query, `"@symlink.dest"`)
+			}
+			assert.Equal(t, testCase.expectedStorage, server.storageRequests)
+			if testCase.expectNilReader {
+				assert.Nil(t, fetched)
+				return
+			}
+			require.NotNil(t, fetched)
+			defer func() { assert.NoError(t, fetched.Close()) }()
+			items := readResultItems(t, fetched)
+			// All the files are kept, in their order, and only the symlink gets properties.
+			require.Len(t, items, len(testCase.files))
+			for i, item := range items {
+				assert.Equal(t, testCase.files[i].Name, item.Name)
+				assert.Equal(t, testCase.expectedProps[item.Name], item.Properties)
+			}
 		})
 	}
 }
