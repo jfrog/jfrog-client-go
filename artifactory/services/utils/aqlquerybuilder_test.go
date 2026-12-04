@@ -582,11 +582,11 @@ func TestIncludePropertiesInAql(t *testing.T) {
 	}
 }
 
-func TestCreateSymlinkPropsQuery(t *testing.T) {
+func TestCreateSymlinkItemsQuery(t *testing.T) {
 	aqlBody := `{"repo":"repo-local","path":{"$match":"a/*"}}`
 	expected := `items.find({"$and":[{"repo":"repo-local","path":{"$match":"a/*"}},{"$or":[{"@symlink.dest":{"$match":"*"}},{"@symlink.destsha1":{"$match":"*"}}]}]})` +
-		`.include("name","repo","path","actual_md5","actual_sha1","sha256","size","property")`
-	assert.Equal(t, expected, createSymlinkPropsQuery(&CommonParams{Aql: Aql{ItemsFind: aqlBody}}))
+		`.include("name","repo","path")`
+	assert.Equal(t, expected, createSymlinkItemsQuery(&CommonParams{Aql: Aql{ItemsFind: aqlBody}}))
 	// The query is transitive when the main query is.
-	assert.Equal(t, expected+".transitive()", createSymlinkPropsQuery(&CommonParams{Aql: Aql{ItemsFind: aqlBody}, Transitive: true}))
+	assert.Equal(t, expected+".transitive()", createSymlinkItemsQuery(&CommonParams{Aql: Aql{ItemsFind: aqlBody}, Transitive: true}))
 }

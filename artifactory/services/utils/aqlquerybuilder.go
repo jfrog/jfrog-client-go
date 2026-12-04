@@ -568,17 +568,17 @@ func createPropsQuery(aqlBody, propKey string, propValues []string) string {
 	return fmt.Sprintf(propsQuery, aqlBody, propKeyValQueryPart, buildIncludeQueryPart([]string{"name", "repo", "path", "actual_md5", "actual_sha1", "sha256", "size", "property"}))
 }
 
-// Creates a query for the symlink properties of the items found by the spec's AQL body. It lists both symlink keys, so
-// the result holds them both, also if Artifactory returns only the properties that match the criteria.
-// It includes "property" because loadMissingProperties copies the properties from these results. This is cheap here,
-// because the query returns only the items that have symlink properties, usually few or none.
-// It is transitive when the main query is, so symlinks that only the transitive search finds also get their properties.
-func createSymlinkPropsQuery(specFile *CommonParams) string {
-	symlinkPropsQuery :=
+// Creates a query for the items found by the spec's AQL body that have a symlink property.
+// It doesn't include "property": that adds an outer join with the item properties table, and on instances with many
+// symlinks Oracle runs it as a full scan of that table (RTECO-1596). The criteria alone are checked per item through
+// the properties index. The symlink properties of the found items, usually few or none, are fetched separately.
+// It is transitive when the main query is, so symlinks that only the transitive search finds are also found.
+func createSymlinkItemsQuery(specFile *CommonParams) string {
+	symlinkItemsQuery :=
 		`items.find({` +
 			`"$and":[%s,{"$or":[{"@%s":{"$match":"*"}},{"@%s":{"$match":"*"}}]}]` +
 			`})%s`
-	query := fmt.Sprintf(symlinkPropsQuery, specFile.Aql.ItemsFind, ArtifactorySymlink, SymlinkSha1, buildIncludeQueryPart([]string{"name", "repo", "path", "actual_md5", "actual_sha1", "sha256", "size", "property"}))
+	query := fmt.Sprintf(symlinkItemsQuery, specFile.Aql.ItemsFind, ArtifactorySymlink, SymlinkSha1, buildIncludeQueryPart([]string{"name", "repo", "path"}))
 	return appendTransitiveQueryPart(specFile, query)
 }
 

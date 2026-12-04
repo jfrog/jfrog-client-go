@@ -17,6 +17,7 @@ import (
 	buildinfo "github.com/jfrog/build-info-go/entities"
 	"github.com/jfrog/gofrog/version"
 
+	clientutils "github.com/jfrog/jfrog-client-go/utils"
 	"github.com/jfrog/jfrog-client-go/utils/errorutils"
 	"github.com/jfrog/jfrog-client-go/utils/io/content"
 	"github.com/jfrog/jfrog-client-go/utils/io/fileutils"
@@ -304,7 +305,7 @@ func fetchProps(specFile *CommonParams, flags CommonConf, requiredArtifactProps 
 		case ALL:
 			readerWithProps, err = searchProps(specFile.Aql.ItemsFind, "*", []string{"*"}, flags)
 		case SYMLINK:
-			readerWithProps, err = ExecAqlSaveToFile(createSymlinkPropsQuery(specFile), flags)
+			readerWithProps, err = searchSymlinkProps(specFile, flags)
 		}
 		if err != nil {
 			return
@@ -322,6 +323,93 @@ func fetchProps(specFile *CommonParams, flags CommonConf, requiredArtifactProps 
 		r, err = loadMissingProperties(reader, readerWithProps)
 	}
 	return
+}
+
+// Returns the items found by the spec that have symlink properties, with these properties.
+// The items are found by AQL without their properties (see createSymlinkItemsQuery), and the symlink properties of each
+// found item are fetched from the storage API. Most downloads have no symlinks, so no properties request is sent.
+func searchSymlinkProps(specFile *CommonParams, flags CommonConf) (reader *content.ContentReader, err error) {
+	symlinkItems, err := ExecAqlSaveToFile(createSymlinkItemsQuery(specFile), flags)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		err = errors.Join(err, errorutils.CheckError(symlinkItems.Close()))
+	}()
+	writer, err := content.NewContentWriter(content.DefaultKey, true, false)
+	if err != nil {
+		return nil, err
+	}
+	for item := new(ResultItem); symlinkItems.NextRecord(item) == nil; item = new(ResultItem) {
+		if !isSafeStoragePath(item) {
+			// The download rejects this item. Its path must not be put in a request URL.
+			log.Debug("Skipping the symlink properties of an item with an unsafe path:", item.GetItemRelativePath())
+			continue
+		}
+		var props []Property
+		if props, err = getSymlinkProperties(item.GetItemRelativePath(), flags); err != nil {
+			return nil, errors.Join(err, writer.Close())
+		}
+		if len(props) == 0 {
+			continue
+		}
+		item.Properties = props
+		writer.Write(*item)
+	}
+	if err = errors.Join(symlinkItems.GetError(), writer.Close()); err != nil {
+		return nil, err
+	}
+	if writer.IsEmpty() {
+		return content.NewEmptyContentReader(content.DefaultKey), nil
+	}
+	return content.NewContentReader(writer.GetFilePath(), content.DefaultKey), nil
+}
+
+// Returns true if the item's repository, path and name can be put in a storage API URL as is: no "." or ".." segments,
+// no empty segments, no backslashes and no NUL characters.
+func isSafeStoragePath(item *ResultItem) bool {
+	segments := []string{item.Repo, item.Name}
+	if item.Path != "." {
+		segments = append(segments, strings.Split(item.Path, "/")...)
+	}
+	for _, segment := range segments {
+		if segment == "" || segment == "." || segment == ".." || strings.ContainsAny(segment, "/\\\x00") {
+			return false
+		}
+	}
+	return true
+}
+
+// Returns the symlink properties of the item at itemPath ("repo/path/name"), using the storage API.
+func getSymlinkProperties(itemPath string, flags CommonConf) ([]Property, error) {
+	storageUrl, err := clientutils.BuildUrl(flags.GetArtifactoryDetails().GetUrl(), "api/storage/"+itemPath,
+		map[string]string{"properties": ArtifactorySymlink + "," + SymlinkSha1})
+	if err != nil {
+		return nil, err
+	}
+	httpClientsDetails := flags.GetArtifactoryDetails().CreateHttpClientDetails()
+	resp, body, _, err := flags.GetJfrogHttpClient().SendGet(storageUrl, true, &httpClientsDetails)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		// The symlink properties were removed after the search.
+		return nil, nil
+	}
+	if err = errorutils.CheckResponseStatusWithBody(resp, body, http.StatusOK); err != nil {
+		return nil, err
+	}
+	var itemProps ItemProperties
+	if err = errorutils.CheckError(json.Unmarshal(body, &itemProps)); err != nil {
+		return nil, err
+	}
+	var props []Property
+	for _, key := range []string{ArtifactorySymlink, SymlinkSha1} {
+		for _, value := range itemProps.Properties[key] {
+			props = append(props, Property{Key: key, Value: value})
+		}
+	}
+	return props, nil
 }
 
 func aqlSearch(aqlQuery string, flags CommonConf) (*content.ContentReader, error) {
