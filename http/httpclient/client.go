@@ -175,9 +175,15 @@ func (jc *HttpClient) Send(method, url string, content []byte, followRedirect, c
 			if !jc.shouldRetry(resp, &httpClientsDetails) {
 				return false, nil
 			}
+			if !closeBody {
+				// Release the connection before retrying. Keep a readable copy in case retries run out and this response is returned.
+				respBody, _ = io.ReadAll(resp.Body)
+				err = errorutils.CheckError(resp.Body.Close())
+				resp.Body = io.NopCloser(bytes.NewReader(respBody))
+			}
 			// Perform retry
 			log.Warn(fmt.Sprintf("%sThe server response: %s\n%s", logMsgPrefix, resp.Status, utils.IndentJson(respBody)))
-			return true, nil
+			return true, err
 		},
 	}
 
