@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jfrog/jfrog-client-go/utils/errorutils"
 	"github.com/jfrog/jfrog-client-go/utils/io/httputils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -105,4 +106,19 @@ func TestSendPostFromReader(t *testing.T) {
 			assert.Equal(t, tt.expectedBody, string(body))
 		})
 	}
+}
+
+func TestDownloadFileErrorBodyIsKept(t *testing.T) {
+	const msg = `{"errors":[{"status":403,"message":"blocked by Xray"}]}`
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(msg))
+	}))
+	defer ts.Close()
+	client, err := ClientBuilder().Build()
+	require.NoError(t, err)
+
+	resp, err := client.DownloadFile(&DownloadFileDetails{DownloadPath: ts.URL, LocalPath: t.TempDir(), FileName: "f"}, "", httputils.HttpClientDetails{}, false, false)
+	require.NoError(t, err)
+	assert.ErrorContains(t, errorutils.CheckResponseStatus(resp, http.StatusOK), "blocked by Xray")
 }
