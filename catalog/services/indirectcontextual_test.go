@@ -41,7 +41,7 @@ func TestGetContextualPaths_SendsExpectedRequestAndParsesResponse(t *testing.T) 
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&gotBody))
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(map[string]IndirectContextualResponse{
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]IndirectContextualResponse{
 			"CVE-2024-1234": {
 				PackageVersionKey: xrayutils.PackageVersionKey{
 					Type:      "npm",
@@ -64,7 +64,7 @@ func TestGetContextualPaths_SendsExpectedRequestAndParsesResponse(t *testing.T) 
 					},
 				},
 			},
-		})
+		}))
 	}))
 	defer server.Close()
 
@@ -108,7 +108,7 @@ func TestGetContextualPaths_NoScopeProjectKey_OmitsQueryParam(t *testing.T) {
 		gotQuery = r.URL.RawQuery
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		_ = json.NewEncoder(w).Encode(map[string]IndirectContextualResponse{})
+		assert.NoError(t, json.NewEncoder(w).Encode(map[string]IndirectContextualResponse{}))
 	}))
 	defer server.Close()
 
