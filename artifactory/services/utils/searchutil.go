@@ -305,7 +305,7 @@ func fetchProps(specFile *CommonParams, flags CommonConf, requiredArtifactProps 
 		case ALL:
 			readerWithProps, err = searchProps(specFile.Aql.ItemsFind, "*", []string{"*"}, flags)
 		case SYMLINK:
-			readerWithProps, err = searchSymlinkProps(specFile, flags)
+			readerWithProps, err = searchSymlinkProps(specFile, flags, reader)
 		}
 		if err != nil {
 			return
@@ -325,10 +325,57 @@ func fetchProps(specFile *CommonParams, flags CommonConf, requiredArtifactProps 
 	return
 }
 
-// Returns the items found by the spec that have symlink properties, with these properties.
-// The items are found by AQL without their properties (see createSymlinkItemsQuery), and the symlink properties of each
-// found item are fetched from the storage API. Most downloads have no symlinks, so no properties request is sent.
-func searchSymlinkProps(specFile *CommonParams, flags CommonConf) (reader *content.ContentReader, err error) {
+// The number of storage API requests sent at the same time for the symlink properties.
+const symlinkPropsThreads = 3
+
+// Returns the items of reader that have symlink properties, with these properties.
+// The symlinks found by the spec are found by AQL without their properties (see createSymlinkItemsQuery). Only those
+// that are also in reader get their symlink properties from the storage API, so a download with --limit doesn't send
+// requests for symlinks it doesn't download. Most downloads have no symlinks, so no properties request is sent.
+func searchSymlinkProps(specFile *CommonParams, flags CommonConf, reader *content.ContentReader) (*content.ContentReader, error) {
+	symlinks, err := searchSymlinkItems(specFile, flags)
+	if err != nil || len(symlinks) == 0 {
+		return content.NewEmptyContentReader(content.DefaultKey), err
+	}
+	// Keep the symlinks that are in reader, in its order. Only the symlinks are held in memory, not reader's items.
+	var items []*ResultItem
+	for item := new(ResultItem); reader.NextRecord(item) == nil; item = new(ResultItem) {
+		if symlink, ok := symlinks[item.GetItemRelativePath()]; ok {
+			items = append(items, symlink)
+			delete(symlinks, item.GetItemRelativePath())
+		}
+	}
+	if err = reader.GetError(); err != nil {
+		return nil, err
+	}
+	reader.Reset()
+	props, err := getSymlinksProperties(items, flags)
+	if err != nil {
+		return nil, err
+	}
+	writer, err := content.NewContentWriter(content.DefaultKey, true, false)
+	if err != nil {
+		return nil, err
+	}
+	for i, item := range items {
+		if len(props[i]) == 0 {
+			continue
+		}
+		item.Properties = props[i]
+		writer.Write(*item)
+	}
+	if err = writer.Close(); err != nil {
+		return nil, errors.Join(err, writer.RemoveOutputFilePath())
+	}
+	if writer.IsEmpty() {
+		return content.NewEmptyContentReader(content.DefaultKey), nil
+	}
+	return content.NewContentReader(writer.GetFilePath(), content.DefaultKey), nil
+}
+
+// Returns the items found by the spec that have symlink properties, without their properties, by their relative path.
+// Items with an unsafe path are left out: the download rejects them, and their path must not be put in a request URL.
+func searchSymlinkItems(specFile *CommonParams, flags CommonConf) (symlinks map[string]*ResultItem, err error) {
 	symlinkItems, err := ExecAqlSaveToFile(createSymlinkItemsQuery(specFile), flags)
 	if err != nil {
 		return nil, err
@@ -336,33 +383,38 @@ func searchSymlinkProps(specFile *CommonParams, flags CommonConf) (reader *conte
 	defer func() {
 		err = errors.Join(err, errorutils.CheckError(symlinkItems.Close()))
 	}()
-	writer, err := content.NewContentWriter(content.DefaultKey, true, false)
-	if err != nil {
-		return nil, err
-	}
+	symlinks = make(map[string]*ResultItem)
 	for item := new(ResultItem); symlinkItems.NextRecord(item) == nil; item = new(ResultItem) {
 		if !isSafeStoragePath(item) {
-			// The download rejects this item. Its path must not be put in a request URL.
 			log.Debug("Skipping the symlink properties of an item with an unsafe path:", item.GetItemRelativePath())
 			continue
 		}
-		var props []Property
-		if props, err = getSymlinkProperties(item.GetItemRelativePath(), flags); err != nil {
-			return nil, errors.Join(err, writer.Close())
-		}
-		if len(props) == 0 {
-			continue
-		}
-		item.Properties = props
-		writer.Write(*item)
+		symlinks[item.GetItemRelativePath()] = item
 	}
-	if err = errors.Join(symlinkItems.GetError(), writer.Close()); err != nil {
-		return nil, err
+	return symlinks, symlinkItems.GetError()
+}
+
+// Returns the symlink properties of each item, in the items' order, using up to symlinkPropsThreads parallel requests.
+func getSymlinksProperties(items []*ResultItem, flags CommonConf) ([][]Property, error) {
+	props := make([][]Property, len(items))
+	errs := make([]error, len(items))
+	indexes := make(chan int)
+	var wg sync.WaitGroup
+	for range min(symlinkPropsThreads, len(items)) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range indexes {
+				props[i], errs[i] = getSymlinkProperties(items[i].GetItemRelativePath(), flags)
+			}
+		}()
 	}
-	if writer.IsEmpty() {
-		return content.NewEmptyContentReader(content.DefaultKey), nil
+	for i := range items {
+		indexes <- i
 	}
-	return content.NewContentReader(writer.GetFilePath(), content.DefaultKey), nil
+	close(indexes)
+	wg.Wait()
+	return props, errors.Join(errs...)
 }
 
 // Returns true if the item's repository, path and name can be put in a storage API URL as is: no "." or ".." segments,
@@ -393,7 +445,8 @@ func getSymlinkProperties(itemPath string, flags CommonConf) ([]Property, error)
 		return nil, err
 	}
 	if resp.StatusCode == http.StatusNotFound {
-		// The symlink properties were removed after the search.
+		// The item or its symlink properties were removed after the search. It downloads as a regular file.
+		log.Warn("The symlink properties of", itemPath, "were not found. It will be downloaded as a regular file.")
 		return nil, nil
 	}
 	if err = errorutils.CheckResponseStatusWithBody(resp, body, http.StatusOK); err != nil {

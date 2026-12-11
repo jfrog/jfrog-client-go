@@ -447,15 +447,12 @@ func getQueryReturnFields(specFile *CommonParams, requiredArtifactProps Required
 	} else {
 		returnFields = []string{"name", "repo", "path", "actual_md5", "actual_sha1", "sha256", "size", "type", "modified", "created"}
 	}
-	if !includePropertiesInAqlForSpec(specFile) {
-		// Sort does not work when property is in the include section. in this case we will append properties in later stage.
-		return appendMissingFields(specFile.SortBy, returnFields)
-	}
 	if includePropertiesInAql(specFile, requiredArtifactProps) {
 		// If any prop is needed we just add all the properties to the result.
 		return append(returnFields, "property")
 	}
-	return returnFields
+	// Sort does not work when property is in the include section. In this case, properties are fetched in a later stage.
+	return appendMissingFields(specFile.SortBy, returnFields)
 }
 
 // Returns true if the main AQL query should include all the properties of the found items.
@@ -568,17 +565,17 @@ func createPropsQuery(aqlBody, propKey string, propValues []string) string {
 	return fmt.Sprintf(propsQuery, aqlBody, propKeyValQueryPart, buildIncludeQueryPart([]string{"name", "repo", "path", "actual_md5", "actual_sha1", "sha256", "size", "property"}))
 }
 
-// Creates a query for the items found by the spec's AQL body that have a symlink property.
-// It doesn't include "property": that adds an outer join with the item properties table, and on instances with many
-// symlinks Oracle runs it as a full scan of that table (RTECO-1596). The criteria alone are checked per item through
-// the properties index. The symlink properties of the found items, usually few or none, are fetched separately.
+// Creates a query for the items found by the spec's AQL body that have the symlink.dest property.
+// symlink.destsha1 is only set together with symlink.dest, so one criterion finds all the symlinks.
+// It doesn't include "property": that adds an outer join with the item properties table (RTECO-1596). The criterion
+// alone is checked per item through the properties index. The symlink properties of the found items, usually few or
+// none, are fetched separately. The checksums and size are included because merging the properties into a 0-byte item
+// (a symlink is uploaded as an empty file) also copies them.
 // It is transitive when the main query is, so symlinks that only the transitive search finds are also found.
 func createSymlinkItemsQuery(specFile *CommonParams) string {
-	symlinkItemsQuery :=
-		`items.find({` +
-			`"$and":[%s,{"$or":[{"@%s":{"$match":"*"}},{"@%s":{"$match":"*"}}]}]` +
-			`})%s`
-	query := fmt.Sprintf(symlinkItemsQuery, specFile.Aql.ItemsFind, ArtifactorySymlink, SymlinkSha1, buildIncludeQueryPart([]string{"name", "repo", "path"}))
+	symlinkItemsQuery := `items.find({"$and":[%s,{"@%s":{"$match":"*"}}]})%s`
+	query := fmt.Sprintf(symlinkItemsQuery, specFile.Aql.ItemsFind, ArtifactorySymlink,
+		buildIncludeQueryPart([]string{"name", "repo", "path", "actual_md5", "actual_sha1", "sha256", "size"}))
 	return appendTransitiveQueryPart(specFile, query)
 }
 
