@@ -472,8 +472,7 @@ func buildReleaseBundleQuery(params *CommonParams) (string, error) {
 }
 
 // Creates a list of basic required return fields. The list will include the sortBy field if needed.
-// If requiredArtifactProps is NONE or 'includePropertiesInAqlForSpec' return false,
-// "property" field won't be included due to a limitation in the AQL implementation in Artifactory.
+// If 'includePropertiesInAql' returns false, the "property" field won't be included.
 func getQueryReturnFields(specFile *CommonParams, requiredArtifactProps RequiredArtifactProps) []string {
 	var returnFields []string
 	if len(specFile.Include) > 0 {
@@ -481,15 +480,24 @@ func getQueryReturnFields(specFile *CommonParams, requiredArtifactProps Required
 	} else {
 		returnFields = []string{"name", "repo", "path", "actual_md5", "actual_sha1", "sha256", "size", "type", "modified", "created"}
 	}
-	if !includePropertiesInAqlForSpec(specFile) {
-		// Sort does not work when property is in the include section. in this case we will append properties in later stage.
-		return appendMissingFields(specFile.SortBy, returnFields)
-	}
-	if requiredArtifactProps != NONE {
+	if includePropertiesInAql(specFile, requiredArtifactProps) {
 		// If any prop is needed we just add all the properties to the result.
 		return append(returnFields, "property")
 	}
-	return returnFields
+	// Sort does not work when property is in the include section. In this case, properties are fetched in a later stage.
+	return appendMissingFields(specFile.SortBy, returnFields)
+}
+
+// Returns true if the main AQL query should include all the properties of the found items.
+// When it returns false and properties are required, they are fetched by a separate query.
+func includePropertiesInAql(specFile *CommonParams, requiredArtifactProps RequiredArtifactProps) bool {
+	if requiredArtifactProps == NONE || !includePropertiesInAqlForSpec(specFile) {
+		return false
+	}
+	// A download needs only the symlink properties. Including "property" makes Artifactory join the item
+	// properties table into the main query, which can be very slow on large instances (RTECO-1596), so they are
+	// fetched separately. Build filtering reads the build properties of the results, so it keeps them.
+	return requiredArtifactProps != SYMLINK || specFile.Build != ""
 }
 
 func getQueryReturnFieldsWithInclude(includedQuery []string) []string {
@@ -588,6 +596,20 @@ func createPropsQuery(aqlBody, propKey string, propValues []string) string {
 			`"$and":[%s,{%s}]` +
 			`})%s`
 	return fmt.Sprintf(propsQuery, aqlBody, propKeyValQueryPart, buildIncludeQueryPart([]string{"name", "repo", "path", "actual_md5", "actual_sha1", "sha256", "size", "property"}))
+}
+
+// Creates a query for the items found by the spec's AQL body that have the symlink.dest property.
+// symlink.destsha1 is only set together with symlink.dest, so one criterion finds all the symlinks.
+// It doesn't include "property": that adds an outer join with the item properties table (RTECO-1596). The criterion
+// alone is checked per item through the properties index. The symlink properties of the found items, usually few or
+// none, are fetched separately. The checksums and size are included because merging the properties into a 0-byte item
+// (a symlink is uploaded as an empty file) also copies them.
+// It is transitive when the main query is, so symlinks that only the transitive search finds are also found.
+func createSymlinkItemsQuery(specFile *CommonParams) string {
+	symlinkItemsQuery := `items.find({"$and":[%s,{"@%s":{"$match":"*"}}]})%s`
+	query := fmt.Sprintf(symlinkItemsQuery, specFile.Aql.ItemsFind, ArtifactorySymlink,
+		buildIncludeQueryPart([]string{"name", "repo", "path", "actual_md5", "actual_sha1", "sha256", "size"}))
+	return appendTransitiveQueryPart(specFile, query)
 }
 
 func buildIncludeQueryPart(fieldsToInclude []string) string {
