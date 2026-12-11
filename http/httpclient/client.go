@@ -471,6 +471,7 @@ func (jc *HttpClient) doDownloadFile(downloadFileDetails *DownloadFileDetails, l
 		}
 	}()
 	if resp.StatusCode != http.StatusOK {
+		bufferErrorBody(resp)
 		return resp, redirectUrl, nil
 	}
 
@@ -485,6 +486,14 @@ func (jc *HttpClient) doDownloadFile(downloadFileDetails *DownloadFileDetails, l
 		err = utils.ExtractArchive(downloadFileDetails.LocalPath, downloadFileDetails.LocalFileName, downloadFileDetails.FileName, logMsgPrefix, bypassArchiveInspection)
 	}
 	return
+}
+
+// bufferErrorBody keeps the body readable after the caller's deferred Close,
+// so errorutils.CheckResponseStatus can report the server's error message
+// (e.g. an Xray download-blocking policy) instead of a bare status.
+func bufferErrorBody(resp *http.Response) {
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body = io.NopCloser(bytes.NewReader(body))
 }
 
 func saveToFile(downloadFileDetails *DownloadFileDetails, resp *http.Response, progress ioutils.ProgressMgr) (err error) {
@@ -806,6 +815,7 @@ func (jc *HttpClient) doDownloadFileRange(flags ConcurrentDownloadFlags, start, 
 	}()
 	// Unexpected http response
 	if resp.StatusCode != http.StatusPartialContent {
+		bufferErrorBody(resp)
 		return
 	}
 	log.Info(fmt.Sprintf("%s[%s]: %s...", logMsgPrefix, strconv.Itoa(currentSplit), resp.Status))
