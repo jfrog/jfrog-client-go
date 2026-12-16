@@ -243,14 +243,14 @@ func testGetTokens(t *testing.T) {
 		Username:        "admin",
 		Refreshable:     utils.Pointer(true),
 		TokenId:         "test-token-1",
-		OrderBy:         "description",
+		OrderBy:         "token_id",
 		DescendingOrder: utils.Pointer(true),
 	}
 	tokens, err = service.GetTokens(paramsWithFilters)
 
 	// Verify response
 	require.NoError(t, err)
-	assert.Equal(t, "descending_order=true&description=test+token+%2F+example&order_by=description&refreshable=true&token_id=test-token-1&username=admin", <-queries)
+	assert.Equal(t, "descending_order=true&description=test+token+%2F+example&order_by=token_id&refreshable=true&token_id=test-token-1&username=admin", <-queries)
 	assert.NotNil(t, tokens)
 	assert.Len(t, tokens, 2)
 }
