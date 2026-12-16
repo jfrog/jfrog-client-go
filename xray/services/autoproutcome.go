@@ -8,10 +8,9 @@ import (
 	"github.com/jfrog/jfrog-client-go/http/jfroghttpclient"
 	"github.com/jfrog/jfrog-client-go/utils"
 	"github.com/jfrog/jfrog-client-go/utils/errorutils"
-	xscutils "github.com/jfrog/jfrog-client-go/xsc/services/utils"
 )
 
-const autoPrOutcomeApiSuffix = "auto_pr/outcome"
+const autoPrOutcomeApi = "api/v1/remediation_profiles/auto_pr/outcome"
 
 type AutoPrOutcomeType string
 
@@ -42,7 +41,7 @@ func NewAutoPrOutcomeService(client *jfroghttpclient.JfrogHttpClient) *AutoPrOut
 }
 
 func (s *AutoPrOutcomeService) getUrl() string {
-	return utils.AppendScopedProjectKeyParam(utils.AddTrailingSlashIfNeeded(s.XrayDetails.GetUrl())+xscutils.XscInXraySuffix+autoPrOutcomeApiSuffix, s.ScopeProjectKey)
+	return utils.AppendScopedProjectKeyParam(utils.AddTrailingSlashIfNeeded(s.XrayDetails.GetUrl())+autoPrOutcomeApi, s.ScopeProjectKey)
 }
 
 func (s *AutoPrOutcomeService) Report(outcome AutoPrOutcome) error {
@@ -50,9 +49,9 @@ func (s *AutoPrOutcomeService) Report(outcome AutoPrOutcome) error {
 	if err != nil {
 		return errorutils.CheckError(err)
 	}
-	httpClientDetails := s.XrayDetails.CreateHttpClientDetails()
-	httpClientDetails.SetContentTypeApplicationJson()
-	resp, body, err := s.client.SendPost(s.getUrl(), requestBody, &httpClientDetails)
+	httpDetails := s.XrayDetails.CreateHttpClientDetails()
+	httpDetails.SetContentTypeApplicationJson()
+	resp, body, err := s.client.SendPost(s.getUrl(), requestBody, &httpDetails)
 	if err != nil {
 		return errorutils.CheckError(err)
 	}

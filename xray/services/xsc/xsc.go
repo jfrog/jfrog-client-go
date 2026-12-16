@@ -39,13 +39,6 @@ func (xs *XscInnerService) SendGitIntegrationEvent(event services.GitIntegration
 	return eventService.SendGitIntegrationEvent(event, xrayVersion)
 }
 
-func (xs *XscInnerService) SendAutoPrOutcome(outcome services.AutoPrOutcome) error {
-	outcomeService := services.NewAutoPrOutcomeService(xs.client)
-	outcomeService.XrayDetails = xs.XrayDetails
-	outcomeService.ScopeProjectKey = xs.ScopeProjectKey
-	return outcomeService.Report(outcome)
-}
-
 func (xs *XscInnerService) SendXscLogErrorRequest(errorLog *services.ExternalErrorLog) error {
 	logErrorService := services.NewLogErrorEventService(xs.client)
 	logErrorService.XrayDetails = xs.XrayDetails

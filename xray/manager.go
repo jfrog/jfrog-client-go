@@ -306,3 +306,10 @@ func (sm *XrayServicesManager) ZeroTouchRemediation(req services.ComponentResolu
 	svc.ScopeProjectKey = sm.scopeProjectKey
 	return svc.Remediate(req)
 }
+
+func (sm *XrayServicesManager) ReportAutoPrOutcome(outcome services.AutoPrOutcome) error {
+	svc := services.NewAutoPrOutcomeService(sm.client)
+	svc.XrayDetails = sm.config.GetServiceDetails()
+	svc.ScopeProjectKey = sm.scopeProjectKey
+	return svc.Report(outcome)
+}

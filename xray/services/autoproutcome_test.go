@@ -6,13 +6,22 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/jfrog/jfrog-client-go/auth"
 	"github.com/jfrog/jfrog-client-go/http/jfroghttpclient"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
+type autoPrOutcomeTestDetails struct {
+	auth.CommonConfigFields
+}
+
+func (d *autoPrOutcomeTestDetails) GetVersion() (string, error) {
+	return "", nil
+}
+
 func newTestAutoPrOutcomeService(t *testing.T, serverUrl string) *AutoPrOutcomeService {
-	details := &testXrayDetails{}
+	details := &autoPrOutcomeTestDetails{}
 	details.SetUrl(serverUrl + "/")
 	client, err := jfroghttpclient.JfrogClientBuilder().Build()
 	require.NoError(t, err)
@@ -26,7 +35,7 @@ func TestAutoPrOutcome_SendsExpectedRequest(t *testing.T) {
 	var gotQuery string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodPost, r.Method)
-		assert.Equal(t, "/api/v1/xsc/auto_pr/outcome", r.URL.Path)
+		assert.Equal(t, "/api/v1/remediation_profiles/auto_pr/outcome", r.URL.Path)
 		gotQuery = r.URL.RawQuery
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&got))
 		w.WriteHeader(http.StatusNoContent)

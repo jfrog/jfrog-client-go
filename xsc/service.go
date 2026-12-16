@@ -26,6 +26,4 @@ type XscService interface {
 	GetConfigProfileByUrlAndWorkspace(profileUrl, workspaceName string) (*services.ConfigProfile, error)
 	// SendGitIntegrationEvent sends a git integration event to xray
 	SendGitIntegrationEvent(event services.GitIntegrationEvent, xrayVersion string) error
-	// SendAutoPrOutcome reports to xray what an auto-pr run did with a dispatched fix.
-	SendAutoPrOutcome(outcome services.AutoPrOutcome) error
 }
