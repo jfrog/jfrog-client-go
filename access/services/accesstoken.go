@@ -54,10 +54,12 @@ type CreateOidcTokenParams struct {
 }
 
 type GetTokensParams struct {
-	Description     string `url:"description,omitempty"`
-	Username        string `url:"username,omitempty"`
-	Refreshable     *bool  `url:"refreshable,omitempty"`
-	TokenId         string `url:"token_id,omitempty"`
+	Description string `url:"description,omitempty"`
+	Username    string `url:"username,omitempty"`
+	Refreshable *bool  `url:"refreshable,omitempty"`
+	TokenId     string `url:"token_id,omitempty"`
+	// OrderBy supports created, token_id, owner, subject, and expiry.
+	// Unrecognized values may fall back to the default order.
 	OrderBy         string `url:"order_by,omitempty"`
 	DescendingOrder *bool  `url:"descending_order,omitempty"`
 }
