@@ -1,6 +1,7 @@
 package xsc
 
 import (
+	"errors"
 	"github.com/jfrog/jfrog-client-go/config"
 	"github.com/jfrog/jfrog-client-go/http/jfroghttpclient"
 	"github.com/jfrog/jfrog-client-go/xsc/services"
@@ -103,4 +104,9 @@ func (sm *XscServicesManager) SendGitIntegrationEvent(event services.GitIntegrat
 func (sm *XscServicesManager) GetScanResultsUIRoute(gitInfo *services.XscGitInfoContext) (*services.ScanResultsUIRouteResponse, error) {
 	// Empty implementation required for alignment with interface, implemented only at the new service inside the Xray service
 	return nil, nil
+}
+
+// SendAutoPrOutcome is not available in the deprecated standalone Xsc service
+func (sm *XscServicesManager) SendAutoPrOutcome(_ services.AutoPrOutcome) error {
+	return errors.New("reporting an auto-pr outcome requires Xray with the Xsc service built in")
 }
