@@ -1902,11 +1902,14 @@ tokens, err := accessManager.GetTokens(params)
 
 #### Getting an Access Token by ID
 
-```go 
+```go
 token, err := accessManager.GetTokenByID("my-token-id")
+```
 
-# currently used token
-token, err := accessManager.GetTokenByID("me")
+To get details for the currently used access token, configure an access token and use:
+
+```go
+token, err := accessManager.GetOwnTokenDetails()
 ```
 
 #### Revoking an Access Token by ID
