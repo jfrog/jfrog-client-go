@@ -488,11 +488,25 @@ func (jc *HttpClient) doDownloadFile(downloadFileDetails *DownloadFileDetails, l
 	return
 }
 
-// bufferErrorBody keeps the body readable after the caller's deferred Close,
-// so errorutils.CheckResponseStatus can report the server's error message
-// (e.g. an Xray download-blocking policy) instead of a bare status.
+// maxErrorBodySize caps how much of an error response is buffered.
+const maxErrorBodySize = 64 * 1024
+
+// bufferErrorBody keeps the body of an error response (status >= 400) readable after the
+// caller's deferred Close, so errorutils.CheckResponseStatus can report the server's error
+// message (e.g. an Xray download-blocking policy) instead of a bare status.
+// Other responses are left untouched, so a large non-error body is never read into memory.
 func bufferErrorBody(resp *http.Response) {
-	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode < http.StatusBadRequest {
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
+	if err != nil {
+		log.Debug("Failed reading the error response body, the server message may be incomplete:", err.Error())
+	}
+	// The caller's deferred Close will only see the replacement body, so close the original here.
+	if err = resp.Body.Close(); err != nil {
+		log.Debug("Failed closing the error response body:", err.Error())
+	}
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 }
 

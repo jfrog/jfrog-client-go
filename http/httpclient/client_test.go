@@ -122,3 +122,60 @@ func TestDownloadFileErrorBodyIsKept(t *testing.T) {
 	require.NoError(t, err)
 	assert.ErrorContains(t, errorutils.CheckResponseStatus(resp, http.StatusOK), "blocked by Xray")
 }
+
+func TestDownloadFileRangeErrorBodyIsKept(t *testing.T) {
+	const msg = `{"errors":[{"status":403,"message":"blocked by Xray"}]}`
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(msg))
+	}))
+	defer ts.Close()
+	client, err := ClientBuilder().Build()
+	require.NoError(t, err)
+
+	_, resp, err := client.downloadFileRange(ConcurrentDownloadFlags{DownloadPath: ts.URL}, 0, 10, 0, "", t.TempDir(), httputils.HttpClientDetails{}, nil, 0)
+	require.NoError(t, err)
+	assert.ErrorContains(t, errorutils.CheckResponseStatus(resp, http.StatusPartialContent), "blocked by Xray")
+}
+
+func TestBufferErrorBody(t *testing.T) {
+	newResp := func(status int, body string) (*http.Response, *closeTracker) {
+		ct := &closeTracker{Reader: strings.NewReader(body)}
+		return &http.Response{StatusCode: status, Body: ct}, ct
+	}
+
+	t.Run("error body is kept and the original is closed", func(t *testing.T) {
+		resp, ct := newResp(http.StatusForbidden, "denied")
+		bufferErrorBody(resp)
+		assert.True(t, ct.closed)
+		got, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		assert.Equal(t, "denied", string(got))
+	})
+
+	t.Run("error body is capped", func(t *testing.T) {
+		resp, _ := newResp(http.StatusForbidden, strings.Repeat("x", maxErrorBodySize*2))
+		bufferErrorBody(resp)
+		got, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		assert.Len(t, got, maxErrorBodySize)
+	})
+
+	t.Run("non error body is left untouched", func(t *testing.T) {
+		resp, ct := newResp(http.StatusOK, "file content")
+		orig := resp.Body
+		bufferErrorBody(resp)
+		assert.False(t, ct.closed)
+		assert.Same(t, orig, resp.Body)
+	})
+}
+
+type closeTracker struct {
+	io.Reader
+	closed bool
+}
+
+func (c *closeTracker) Close() error {
+	c.closed = true
+	return nil
+}
