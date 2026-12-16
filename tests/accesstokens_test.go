@@ -164,19 +164,12 @@ func testRefreshTokenTest(t *testing.T) {
 func testGetTokens(t *testing.T) {
 	initAccessTest(t)
 
+	queries := make(chan string, 2)
 	// Create mock server
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodGet, r.Method)
 		assert.Equal(t, "/access/api/v1/tokens", r.URL.Path)
-
-		// Check query parameters
-		query := r.URL.Query()
-		if len(query) > 0 {
-			assert.Equal(t, "admin", query.Get("username"))
-			assert.Equal(t, "true", query.Get("refreshable"))
-			assert.Equal(t, "description", query.Get("order_by"))
-			assert.Equal(t, "true", query.Get("descending_order"))
-		}
+		queries <- r.URL.RawQuery
 
 		// Mock response - wrapped in a tokens structure
 		response := struct {
@@ -231,7 +224,8 @@ func testGetTokens(t *testing.T) {
 	tokens, err := service.GetTokens(params)
 
 	// Verify response
-	assert.NoError(t, err)
+	require.NoError(t, err)
+	assert.Empty(t, <-queries)
 	assert.NotNil(t, tokens)
 	assert.Len(t, tokens, 2)
 	assert.Equal(t, "test-token-1", tokens[0].TokenId)
@@ -245,15 +239,18 @@ func testGetTokens(t *testing.T) {
 
 	// Test GetTokens with parameters
 	paramsWithFilters := services.GetTokensParams{
+		Description:     "test token / example",
 		Username:        "admin",
 		Refreshable:     utils.Pointer(true),
+		TokenId:         "test-token-1",
 		OrderBy:         "description",
 		DescendingOrder: utils.Pointer(true),
 	}
 	tokens, err = service.GetTokens(paramsWithFilters)
 
 	// Verify response
-	assert.NoError(t, err)
+	require.NoError(t, err)
+	assert.Equal(t, "descending_order=true&description=test+token+%2F+example&order_by=description&refreshable=true&token_id=test-token-1&username=admin", <-queries)
 	assert.NotNil(t, tokens)
 	assert.Len(t, tokens, 2)
 }
