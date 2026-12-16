@@ -178,25 +178,27 @@ func testGetTokens(t *testing.T) {
 			assert.Equal(t, "true", query.Get("descending_order"))
 		}
 
-		// Mock response - wrapped in TokenInfos structure
-		response := services.TokenInfos{
-			Tokens: []services.TokenInfo{
+		// Mock response - wrapped in a tokens structure
+		response := struct {
+			Tokens []services.TokenDetails `json:"tokens"`
+		}{
+			Tokens: []services.TokenDetails{
 				{
 					TokenId:     "test-token-1",
 					Subject:     "jfrt@test/users/admin",
-					IssuedAt:    1640995200,
+					IssuedAt:    utils.Pointer(int64(1640995200)),
 					Issuer:      "jfrt@test",
 					Description: "Test token 1",
-					Refreshable: true,
+					Refreshable: utils.Pointer(true),
 					Scope:       "applied-permissions/admin",
 				},
 				{
 					TokenId:     "test-token-2",
 					Subject:     "jfrt@test/users/user1",
-					IssuedAt:    1640995200,
+					IssuedAt:    utils.Pointer(int64(1640995200)),
 					Issuer:      "jfrt@test",
 					Description: "Test token 2",
-					Refreshable: false,
+					Refreshable: utils.Pointer(false),
 					Scope:       "applied-permissions/user",
 				},
 			},
@@ -235,11 +237,11 @@ func testGetTokens(t *testing.T) {
 	assert.Equal(t, "test-token-1", tokens[0].TokenId)
 	assert.Equal(t, "jfrt@test/users/admin", tokens[0].Subject)
 	assert.Equal(t, "jfrt@test", tokens[0].Issuer)
-	assert.True(t, tokens[0].Refreshable)
+	assert.Equal(t, utils.Pointer(true), tokens[0].Refreshable)
 	assert.Equal(t, "test-token-2", tokens[1].TokenId)
 	assert.Equal(t, "jfrt@test/users/user1", tokens[1].Subject)
 	assert.Equal(t, "jfrt@test", tokens[1].Issuer)
-	assert.False(t, tokens[1].Refreshable)
+	assert.Equal(t, utils.Pointer(false), tokens[1].Refreshable)
 
 	// Test GetTokens with parameters
 	paramsWithFilters := services.GetTokensParams{
@@ -265,13 +267,13 @@ func testGetTokenByID(t *testing.T) {
 		assert.Equal(t, "/access/api/v1/tokens/test-token-1", r.URL.Path)
 
 		// Mock response for single token
-		token := services.TokenInfo{
+		token := services.TokenDetails{
 			TokenId:     "test-token-1",
 			Subject:     "jfrt@test/users/admin",
-			IssuedAt:    1640995200,
+			IssuedAt:    utils.Pointer(int64(1640995200)),
 			Issuer:      "jfrt@test",
 			Description: "Test token 1",
-			Refreshable: true,
+			Refreshable: utils.Pointer(true),
 			Scope:       "applied-permissions/admin",
 		}
 
@@ -306,7 +308,7 @@ func testGetTokenByID(t *testing.T) {
 	assert.Equal(t, "test-token-1", token.TokenId)
 	assert.Equal(t, "jfrt@test/users/admin", token.Subject)
 	assert.Equal(t, "jfrt@test", token.Issuer)
-	assert.True(t, token.Refreshable)
+	assert.Equal(t, utils.Pointer(true), token.Refreshable)
 	assert.Equal(t, "Test token 1", token.Description)
 
 	// Test error case with empty token ID

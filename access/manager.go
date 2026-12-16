@@ -162,13 +162,13 @@ func (sm *AccessServicesManager) ExchangeOidcToken(params services.CreateOidcTok
 	return tokenService.ExchangeOidcToken(params)
 }
 
-func (sm *AccessServicesManager) GetTokens(params services.GetTokensParams) ([]services.TokenInfo, error) {
+func (sm *AccessServicesManager) GetTokens(params services.GetTokensParams) ([]services.TokenDetails, error) {
 	tokenService := services.NewTokenService(sm.client)
 	tokenService.ServiceDetails = sm.config.GetServiceDetails()
 	return tokenService.GetTokens(params)
 }
 
-func (sm *AccessServicesManager) GetTokenByID(tokenId string) (*services.TokenInfo, error) {
+func (sm *AccessServicesManager) GetTokenByID(tokenId string) (*services.TokenDetails, error) {
 	tokenService := services.NewTokenService(sm.client)
 	tokenService.ServiceDetails = sm.config.GetServiceDetails()
 	return tokenService.GetTokenByID(tokenId)

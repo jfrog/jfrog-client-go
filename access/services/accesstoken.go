@@ -62,22 +62,6 @@ type GetTokensParams struct {
 	DescendingOrder *bool  `url:"descending_order,omitempty"`
 }
 
-type TokenInfos struct {
-	Tokens []TokenInfo `json:"tokens"`
-}
-
-type TokenInfo struct {
-	TokenId     string `json:"token_id"`
-	Subject     string `json:"subject"`
-	Expiry      int64  `json:"expiry,omitempty"`
-	IssuedAt    int64  `json:"issued_at"`
-	Issuer      string `json:"issuer"`
-	Description string `json:"description,omitempty"`
-	Refreshable bool   `json:"refreshable,omitempty"`
-	Scope       string `json:"scope,omitempty"`
-	LastUsed    int64  `json:"last_used,omitempty"`
-}
-
 func NewCreateTokenParams(params CreateTokenParams) CreateTokenParams {
 	return CreateTokenParams{CommonTokenParams: params.CommonTokenParams, IncludeReferenceToken: params.IncludeReferenceToken}
 }
@@ -155,7 +139,7 @@ func (ps *TokenService) ExchangeOidcToken(params CreateOidcTokenParams) (auth.Oi
 	return tokenInfo, errorutils.CheckError(err)
 }
 
-func (ps *TokenService) GetTokens(params GetTokensParams) ([]TokenInfo, error) {
+func (ps *TokenService) GetTokens(params GetTokensParams) ([]TokenDetails, error) {
 	httpDetails := ps.ServiceDetails.CreateHttpClientDetails()
 	requestUrl := fmt.Sprintf("%s%s", ps.ServiceDetails.GetUrl(), tokensApi)
 
@@ -192,12 +176,14 @@ func (ps *TokenService) GetTokens(params GetTokensParams) ([]TokenInfo, error) {
 		return nil, err
 	}
 
-	var tokenInfos TokenInfos
-	err = json.Unmarshal(body, &tokenInfos)
-	return tokenInfos.Tokens, errorutils.CheckError(err)
+	var response struct {
+		Tokens []TokenDetails `json:"tokens"`
+	}
+	err = json.Unmarshal(body, &response)
+	return response.Tokens, errorutils.CheckError(err)
 }
 
-func (ps *TokenService) GetTokenByID(tokenId string) (*TokenInfo, error) {
+func (ps *TokenService) GetTokenByID(tokenId string) (*TokenDetails, error) {
 	if tokenId == "" {
 		return nil, errorutils.CheckErrorf("token ID cannot be empty")
 	}
@@ -213,9 +199,9 @@ func (ps *TokenService) GetTokenByID(tokenId string) (*TokenInfo, error) {
 		return nil, err
 	}
 
-	var tokenInfo TokenInfo
-	err = json.Unmarshal(body, &tokenInfo)
-	return &tokenInfo, errorutils.CheckError(err)
+	var tokenDetails TokenDetails
+	err = json.Unmarshal(body, &tokenDetails)
+	return &tokenDetails, errorutils.CheckError(err)
 }
 
 func (ps *TokenService) RevokeTokenByID(tokenId string) error {
