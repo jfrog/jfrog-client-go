@@ -693,6 +693,18 @@ func (sm *ArtifactoryServicesManagerImp) SearchSkills(repoKey, query string, lim
 	return skillsService.SearchSkills(repoKey, query, limit)
 }
 
+func (sm *ArtifactoryServicesManagerImp) SearchSkillsPage(repoKey, query string, limit, offset int) (*services.SkillSearchPage, error) {
+	skillsService := services.NewSkillsService(sm.client)
+	skillsService.ArtDetails = sm.config.GetServiceDetails()
+	return skillsService.SearchSkillsPage(repoKey, query, limit, offset)
+}
+
+func (sm *ArtifactoryServicesManagerImp) DownloadSkillFromSource(repoKey string, params services.SkillSourceDownloadParams) (*services.SkillSourceDownload, error) {
+	skillsService := services.NewSkillsService(sm.client)
+	skillsService.ArtDetails = sm.config.GetServiceDetails()
+	return skillsService.DownloadFromSource(repoKey, params)
+}
+
 func (sm *ArtifactoryServicesManagerImp) SkillVersionExists(repoKey, slug, version string) (bool, error) {
 	skillsService := services.NewSkillsService(sm.client)
 	skillsService.ArtDetails = sm.config.GetServiceDetails()
