@@ -35,9 +35,10 @@ func (s *ScanResultsRouteService) GetScanResultsUIRoute(gitInfo *XscGitInfoConte
 	httpClientsDetails.SetContentTypeApplicationJson()
 
 	request := ScanResultsUIRouteRequest{
-		GitInfoUrl: gitInfo.Source.GitRepoHttpsCloneUrl,
-		BranchName: gitInfo.Source.BranchName,
-		CommitHash: gitInfo.Source.CommitHash,
+		GitInfoUrl:    gitInfo.Source.GitRepoHttpsCloneUrl,
+		BranchName:    gitInfo.Source.BranchName,
+		CommitHash:    gitInfo.Source.CommitHash,
+		WorkspaceName: gitInfo.WorkspaceName,
 	}
 	if gitInfo.PullRequest != nil {
 		request.PullRequestId = int64(gitInfo.PullRequest.PullRequestId)
@@ -63,6 +64,8 @@ type ScanResultsUIRouteRequest struct {
 	BranchName    string `json:"branch_name,omitempty"`
 	CommitHash    string `json:"commit_hash,omitempty"`
 	PullRequestId int64  `json:"pull_request_id,omitempty"`
+	// Optional. When set, the link and path are resolved for this workspace only.
+	WorkspaceName string `json:"workspace_name,omitempty"`
 }
 
 type ScanResultsUIRouteResponse struct {
