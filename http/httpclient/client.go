@@ -471,6 +471,7 @@ func (jc *HttpClient) doDownloadFile(downloadFileDetails *DownloadFileDetails, l
 		}
 	}()
 	if resp.StatusCode != http.StatusOK {
+		bufferErrorBody(resp)
 		return resp, redirectUrl, nil
 	}
 
@@ -485,6 +486,28 @@ func (jc *HttpClient) doDownloadFile(downloadFileDetails *DownloadFileDetails, l
 		err = utils.ExtractArchive(downloadFileDetails.LocalPath, downloadFileDetails.LocalFileName, downloadFileDetails.FileName, logMsgPrefix, bypassArchiveInspection)
 	}
 	return
+}
+
+// maxErrorBodySize caps how much of an error response is buffered.
+const maxErrorBodySize = 64 * 1024
+
+// bufferErrorBody keeps the body of an error response (status >= 400) readable after the
+// caller's deferred Close, so errorutils.CheckResponseStatus can report the server's error
+// message (e.g. an Xray download-blocking policy) instead of a bare status.
+// Other responses are left untouched, so a large non-error body is never read into memory.
+func bufferErrorBody(resp *http.Response) {
+	if resp.StatusCode < http.StatusBadRequest {
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodySize))
+	if err != nil {
+		log.Debug("Failed reading the error response body, the server message may be incomplete:", err.Error())
+	}
+	// The caller's deferred Close will only see the replacement body, so close the original here.
+	if err = resp.Body.Close(); err != nil {
+		log.Debug("Failed closing the error response body:", err.Error())
+	}
+	resp.Body = io.NopCloser(bytes.NewReader(body))
 }
 
 func saveToFile(downloadFileDetails *DownloadFileDetails, resp *http.Response, progress ioutils.ProgressMgr) (err error) {
@@ -806,6 +829,7 @@ func (jc *HttpClient) doDownloadFileRange(flags ConcurrentDownloadFlags, start, 
 	}()
 	// Unexpected http response
 	if resp.StatusCode != http.StatusPartialContent {
+		bufferErrorBody(resp)
 		return
 	}
 	log.Info(fmt.Sprintf("%s[%s]: %s...", logMsgPrefix, strconv.Itoa(currentSplit), resp.Status))
