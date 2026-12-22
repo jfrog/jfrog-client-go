@@ -117,6 +117,8 @@ type ArtifactoryServicesManager interface {
 	ListSkillVersions(repoKey, slug string, limit int, cursor string) ([]services.SkillVersion, string, error)
 	ListSkills(repoKey string, limit int, cursor, sortBy string) ([]services.SkillListItem, string, error)
 	SearchSkills(repoKey, query string, limit int) ([]services.SkillSearchResult, error)
+	SearchSkillsPage(repoKey, query string, limit, offset int) (*services.SkillSearchPage, error)
+	DownloadSkillFromSource(repoKey string, params services.SkillSourceDownloadParams) (*services.SkillSourceDownload, error)
 	SkillVersionExists(repoKey, slug, version string) (bool, error)
 	SkillExists(repoKey, slug string) (bool, error)
 	SearchSkillsByProperty(query string) ([]services.SkillPropertySearchResult, error)
@@ -542,6 +544,14 @@ func (esm *EmptyArtifactoryServicesManager) ListSkills(string, int, string, stri
 }
 
 func (esm *EmptyArtifactoryServicesManager) SearchSkills(string, string, int) ([]services.SkillSearchResult, error) {
+	panic("Failed: Method is not implemented")
+}
+
+func (esm *EmptyArtifactoryServicesManager) SearchSkillsPage(string, string, int, int) (*services.SkillSearchPage, error) {
+	panic("Failed: Method is not implemented")
+}
+
+func (esm *EmptyArtifactoryServicesManager) DownloadSkillFromSource(string, services.SkillSourceDownloadParams) (*services.SkillSourceDownload, error) {
 	panic("Failed: Method is not implemented")
 }
 
