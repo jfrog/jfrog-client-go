@@ -94,6 +94,7 @@ func (ss *SkillsService) ListSkills(repoKey string, limit int, cursor, sortBy st
 	return wrapper.Items, wrapper.NextCursor, nil
 }
 
+// SearchSkills returns the first page of results (offset 0). Use SearchSkillsPage to read the next pages.
 func (ss *SkillsService) SearchSkills(repoKey, query string, limit int) ([]SkillSearchResult, error) {
 	page, err := ss.SearchSkillsPage(repoKey, query, limit, 0)
 	if err != nil {
@@ -125,11 +126,12 @@ func (ss *SkillsService) SearchSkillsPage(repoKey, query string, limit, offset i
 	if err = json.Unmarshal(body, &wrapper); err != nil {
 		return nil, errorutils.CheckErrorf("failed to parse skill search response: %s", err.Error())
 	}
-	total := wrapper.Total
-	if total == 0 {
-		total = len(wrapper.Results)
+	page := &SkillSearchPage{Results: wrapper.Results}
+	if wrapper.Total != nil {
+		page.Total = *wrapper.Total
+		page.TotalKnown = true
 	}
-	return &SkillSearchPage{Results: wrapper.Results, Total: total}, nil
+	return page, nil
 }
 
 // DownloadFromSource downloads one skill of a GitHub repository (api/v1/download?source=&skill=).
@@ -331,11 +333,12 @@ type SkillSearchResult struct {
 }
 
 // SkillSearchPage is one page of search results with the total number of matches.
-// When the server sends no total, Total is the number of results on this page. A caller that pages
-// through results must also stop when a page is empty or shorter than the limit.
+// TotalKnown is false when the server sent no total. Total is then 0, and a caller that pages through
+// results must stop when a page is empty or shorter than the limit.
 type SkillSearchPage struct {
-	Results []SkillSearchResult
-	Total   int
+	Results    []SkillSearchResult
+	Total      int
+	TotalKnown bool
 }
 
 // SkillSourceDownloadParams selects one skill of a GitHub repository served by a Skills remote repository,
@@ -416,7 +419,7 @@ type skillVersionsResponse struct {
 
 type skillSearchResponse struct {
 	Results []SkillSearchResult `json:"results"`
-	Total   int                 `json:"total,omitempty"`
+	Total   *int                `json:"total,omitempty"`
 	Offset  int                 `json:"offset,omitempty"`
 	Limit   int                 `json:"limit,omitempty"`
 }

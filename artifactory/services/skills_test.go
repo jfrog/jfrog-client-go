@@ -365,6 +365,7 @@ func TestSkillsService_SearchSkillsPage_ParsesGitHubFieldsAndTotal(t *testing.T)
 	page, err := svc.SearchSkillsPage("repo", "fd", 1, 2)
 	require.NoError(t, err)
 	assert.Equal(t, 5, page.Total)
+	assert.True(t, page.TotalKnown)
 	require.Len(t, page.Results, 1)
 	assert.Equal(t, "a/b", page.Results[0].Source)
 	assert.Equal(t, "api/v1/download?x", page.Results[0].DownloadURL)
@@ -557,7 +558,22 @@ func TestSkillsService_SearchSkillsPage_OffsetAndTotal(t *testing.T) {
 	assert.Equal(t, "a b", gotQuery.Get("q"))
 	assert.Equal(t, "10", gotQuery.Get("limit"))
 	assert.Equal(t, "30", gotQuery.Get("offset"))
-	assert.Equal(t, 2, page.Total, "without a total in the response, Total is the size of the page")
+	assert.Zero(t, page.Total, "without a total in the response, Total stays 0")
+	assert.False(t, page.TotalKnown, "the missing total is visible to the caller")
+	assert.Len(t, page.Results, 2)
+}
+
+// A real total of 0 is not the same as a missing total.
+func TestSkillsService_SearchSkillsPage_ZeroTotalIsKnown(t *testing.T) {
+	server, svc := newMockSkillsServer(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"results":[],"total":0}`))
+	})
+	defer server.Close()
+
+	page, err := svc.SearchSkillsPage("repo", "a", 10, 0)
+	require.NoError(t, err)
+	assert.Zero(t, page.Total)
+	assert.True(t, page.TotalKnown)
 }
 
 func TestSkillsService_SearchSkillsPage_DefaultsLimitAndClampsOffset(t *testing.T) {
