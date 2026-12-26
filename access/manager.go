@@ -48,6 +48,12 @@ func (sm *AccessServicesManager) GetRootCertificate() (string, error) {
 	return systemService.GetRootCertificate()
 }
 
+func (sm *AccessServicesManager) GetSharedConfig() (*services.SharedConfig, error) {
+	systemService := services.NewSystemService(sm.client)
+	systemService.ServiceDetails = sm.config.GetServiceDetails()
+	return systemService.GetSharedConfig()
+}
+
 func (sm *AccessServicesManager) GetArtifactoryVersion() (*services.ArtifactoryVersion, error) {
 	systemService := services.NewSystemService(sm.client)
 	systemService.ServiceDetails = sm.config.GetServiceDetails()

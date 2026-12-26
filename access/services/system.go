@@ -13,6 +13,7 @@ import (
 
 const (
 	rootCertificateApi    = "api/v1/cert/root"
+	sharedConfigApi       = "api/v1/config/shared"
 	accessPath            = "access/"
 	artifactoryVersionApi = "artifactory/api/system/version"
 )
@@ -29,6 +30,10 @@ type ArtifactoryVersion struct {
 	Addons           []string          `json:"addons,omitempty"`
 	License          string            `json:"license,omitempty"`
 	Entitlements     map[string]bool   `json:"entitlements,omitempty"`
+}
+
+type SharedConfig struct {
+	TokenRevocableExpiryThreshold *int64 `json:"token_revocable_expiry_threshold,omitempty"`
 }
 
 func NewSystemService(client *jfroghttpclient.JfrogHttpClient) *SystemService {
@@ -66,4 +71,18 @@ func (ss *SystemService) GetArtifactoryVersion() (*ArtifactoryVersion, error) {
 	var version ArtifactoryVersion
 	err = json.Unmarshal(body, &version)
 	return &version, errorutils.CheckError(err)
+}
+
+func (ss *SystemService) GetSharedConfig() (*SharedConfig, error) {
+	anonymous := httputils.HttpClientDetails{}
+	resp, body, _, err := ss.client.SendGet(ss.ServiceDetails.GetUrl()+sharedConfigApi, false, &anonymous)
+	if resp == nil {
+		return nil, err
+	}
+	if err = errorutils.CheckResponseStatusWithBody(resp, body, http.StatusOK); err != nil {
+		return nil, err
+	}
+	var config SharedConfig
+	err = json.Unmarshal(body, &config)
+	return &config, errorutils.CheckError(err)
 }
