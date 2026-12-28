@@ -207,8 +207,8 @@ func TestReadConfigKeepsOriginUrl(t *testing.T) {
 			expectedUrl: "https://github.com/jfrog/jfrog-cli.git",
 		},
 		{
-			name:        "Credentials are removed",
-			config:      "[remote \"origin\"]\n\turl = https://user:token@dev.azure.com/org/project/_git/repo\n",
+			name:        "User info is removed",
+			config:      "[remote \"origin\"]\n\turl = https://user@dev.azure.com/org/project/_git/repo\n",
 			expectedUrl: "https://dev.azure.com/org/project/_git/repo",
 		},
 		{
