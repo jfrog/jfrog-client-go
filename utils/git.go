@@ -162,9 +162,8 @@ func (m *GitManager) readUrl() {
 		m.err = errorutils.CheckError(err)
 		return
 	}
-	if !strings.HasSuffix(originUrl, ".git") {
-		originUrl += ".git"
-	}
+	// Keep the origin URL exactly as configured. Appending ".git" breaks hosts whose web URLs
+	// don't accept it, such as Azure DevOps (".../_git/<repo>.git" is "Repository not found").
 	m.url = originUrl
 
 	// Mask url if required

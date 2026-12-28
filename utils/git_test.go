@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 
@@ -69,9 +68,6 @@ func testReadConfig(t *testing.T) {
 	gitExecutor := NewGitExecutor(dotGitPath)
 	url, _, err := gitExecutor.GetUrl()
 	assert.NoError(t, err)
-	if !strings.HasSuffix(url, ".git") {
-		url += ".git"
-	}
 	assert.Equal(t, url, gitManager.GetUrl(), "Wrong url")
 	revision, _, err := gitExecutor.GetRevision()
 	assert.NoError(t, err)
@@ -185,4 +181,53 @@ func TestReadConfigMissingConfigFile(t *testing.T) {
 	assert.Empty(t, gitManager.GetUrl())
 	// Branch should be read from HEAD
 	assert.Equal(t, "main", gitManager.GetBranch())
+}
+
+// TestReadConfigKeepsOriginUrl tests that the origin URL is reported exactly as configured,
+// without appending ".git" (RTECO-2837: Azure DevOps web links break with the suffix).
+func TestReadConfigKeepsOriginUrl(t *testing.T) {
+	tests := []struct {
+		name        string
+		config      string
+		expectedUrl string
+	}{
+		{
+			name:        "Azure DevOps URL without .git",
+			config:      "[remote \"origin\"]\n\turl = https://dev.azure.com/org/project/_git/repo\n",
+			expectedUrl: "https://dev.azure.com/org/project/_git/repo",
+		},
+		{
+			name:        "URL without .git",
+			config:      "[remote \"origin\"]\n\turl = https://example.com/team/project\n",
+			expectedUrl: "https://example.com/team/project",
+		},
+		{
+			name:        "URL with .git",
+			config:      "[remote \"origin\"]\n\turl = https://github.com/jfrog/jfrog-cli.git\n",
+			expectedUrl: "https://github.com/jfrog/jfrog-cli.git",
+		},
+		{
+			name:        "Credentials are removed",
+			config:      "[remote \"origin\"]\n\turl = https://user:token@dev.azure.com/org/project/_git/repo\n",
+			expectedUrl: "https://dev.azure.com/org/project/_git/repo",
+		},
+		{
+			name:        "No origin remote",
+			config:      "[core]\n\tbare = false\n",
+			expectedUrl: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tempDir := t.TempDir()
+			gitDir := filepath.Join(tempDir, ".git")
+			assert.NoError(t, os.Mkdir(gitDir, 0755))
+			assert.NoError(t, os.WriteFile(filepath.Join(gitDir, "config"), []byte(tt.config), 0644))
+			assert.NoError(t, os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte("ref: refs/heads/main\n"), 0644))
+
+			gitManager := NewGitManager(tempDir)
+			assert.NoError(t, gitManager.ReadConfig())
+			assert.Equal(t, tt.expectedUrl, gitManager.GetUrl())
+		})
+	}
 }
